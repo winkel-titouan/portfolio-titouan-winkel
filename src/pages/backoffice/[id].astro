@@ -1,0 +1,507 @@
+---
+import BackofficeLayout from "../../layouts/BackofficeLayout.astro";
+import { skills } from "../../data/skills";
+import { getFileUrl, type Projet } from "../../utils/supabase";
+import {
+	BUCKET,
+	IMAGE_FOLDERS,
+	dossierOf,
+	listImages,
+	slugify,
+	supabaseAdmin,
+	type ImageFolder,
+} from "../../utils/supabase-admin";
+
+const { id = "" } = Astro.params;
+const isNew = id === "nouveau";
+
+let message = Astro.url.searchParams.has("ok") ? "Modifications enregistrées." : "";
+let error = "";
+
+// ---------- CHARGEMENT ----------
+let projet: Partial<Projet> = { nom: "", couleur: "#a983e2", description: "", competences: [], a_la_une: false, brouillon: true };
+if (!isNew) {
+	const { data } = await supabaseAdmin.from("projets").select("*").eq("id", id).single();
+	if (!data) return Astro.redirect("/backoffice");
+	projet = data;
+}
+
+const dir = (folder: ImageFolder) => `${dossierOf(projet as Projet)}/${folder}`;
+const isFolder = (f: unknown): f is ImageFolder => IMAGE_FOLDERS.includes(f as ImageFolder);
+const ORDER_PREFIX = /^\d{2,3}-/;
+
+// ---------- ACTIONS ----------
+if (Astro.request.method === "POST") {
+	const form = await Astro.request.formData();
+	const intent = String(form.get("intent") ?? "");
+	const text = (key: string) => String(form.get(key) ?? "").trim();
+
+	try {
+		if (intent === "save") {
+			const couleur = text("couleur");
+			const date = text("date");
+			const fields: Partial<Projet> = {
+				nom: text("nom"),
+				description: text("description") || null,
+				couleur: /^#[0-9a-f]{6}$/i.test(couleur) ? couleur : null,
+				lien_site: text("lien_site") || null,
+				a_la_une: form.has("a_la_une"),
+				brouillon: form.get("statut") !== "publie",
+				competences: form.getAll("competences").map(String),
+			};
+			if (!fields.nom) throw new Error("Le nom est obligatoire.");
+
+			// La date sert à l'ordre des projets et à l'année affichée : on garde l'heure d'origine si le jour ne change pas
+			if (date && date !== projet.created_at?.slice(0, 10)) fields.created_at = `${date}T12:00:00Z`;
+
+			if (isNew) {
+				fields.dossier = slugify(text("dossier") || fields.nom);
+				const { data, error: insertError } = await supabaseAdmin.from("projets").insert(fields).select("id").single();
+				if (insertError) throw insertError;
+				return Astro.redirect(`/backoffice/${data.id}?ok`);
+			}
+
+			const { error: updateError } = await supabaseAdmin.from("projets").update(fields).eq("id", id);
+			if (updateError) throw updateError;
+			return Astro.redirect(`/backoffice/${id}?ok`);
+		}
+
+		if (intent === "delete-file") {
+			const folder = form.get("folder");
+			const name = text("name");
+			if (!isFolder(folder) || !name || name.includes("/")) throw new Error("Fichier invalide.");
+			const { error: removeError } = await supabaseAdmin.storage.from(BUCKET).remove([`${dir(folder)}/${name}`]);
+			if (removeError) throw removeError;
+			return Astro.redirect(`/backoffice/${id}?ok#${folder}`);
+		}
+
+		// Réordonne en renommant les fichiers 01-…, 02-… (le site les affiche par ordre alphabétique)
+		if (intent === "move") {
+			const folder = form.get("folder");
+			if (!isFolder(folder)) throw new Error("Dossier invalide.");
+			const names = await listImages(projet as Projet, folder);
+			const from = names.indexOf(text("name"));
+			const to = from + (text("direction") === "up" ? -1 : 1);
+			if (from < 0 || to < 0 || to >= names.length) throw new Error("Déplacement impossible.");
+			[names[from], names[to]] = [names[to], names[from]];
+
+			for (const [i, name] of names.entries()) {
+				const target = `${String(i + 1).padStart(2, "0")}-${name.replace(ORDER_PREFIX, "")}`;
+				if (target === name) continue;
+				const { error: moveError } = await supabaseAdmin.storage
+					.from(BUCKET)
+					.move(`${dir(folder)}/${name}`, `${dir(folder)}/${target}`);
+				if (moveError) throw moveError;
+			}
+			return Astro.redirect(`/backoffice/${id}#${folder}`);
+		}
+
+		if (intent === "delete-project") {
+			const files = (
+				await Promise.all(IMAGE_FOLDERS.map(async (f) => (await listImages(projet as Projet, f)).map((n) => `${dir(f)}/${n}`)))
+			).flat();
+			if (files.length > 0) {
+				const { error: removeError } = await supabaseAdmin.storage.from(BUCKET).remove(files);
+				if (removeError) throw removeError;
+			}
+			const { error: deleteError } = await supabaseAdmin.from("projets").delete().eq("id", id);
+			if (deleteError) throw deleteError;
+			return Astro.redirect(`/backoffice?supprime=${encodeURIComponent(projet.nom ?? "")}`);
+		}
+	} catch (e) {
+		console.error("Backoffice :", e);
+		error = e instanceof Error ? e.message : "Une erreur est survenue.";
+		message = "";
+	}
+}
+
+// ---------- AFFICHAGE ----------
+const images = isNew
+	? null
+	: Object.fromEntries(
+			await Promise.all(
+				IMAGE_FOLDERS.map(async (f) => [
+					f,
+					(await listImages(projet as Projet, f)).map((name) => ({ name, url: getFileUrl(projet as Projet, `${f}/${name}`) })),
+				]),
+			),
+		) as Record<ImageFolder, { name: string; url: string }[]>;
+
+const color = (() => {
+	const c = (projet.couleur ?? "").trim().replace(/^#?/, "#");
+	return /^#[0-9a-f]{6}$/i.test(c) ? c : "#a983e2";
+})();
+
+const sections: { folder: ImageFolder; title: string; hint: string; multiple: boolean }[] = [
+	{ folder: "logo", title: "Logo", hint: "Affiché dans le disque en haut de la page projet. Un nouvel envoi remplace l'ancien.", multiple: false },
+	{ folder: "visuels", title: "Visuels finaux", hint: "Section « Réalisation ». Le premier sert de couverture (cartes, carrousel).", multiple: true },
+	{ folder: "inspirations", title: "Inspirations", hint: "Images du moodboard.", multiple: true },
+];
+---
+
+<BackofficeLayout title={isNew ? "Nouveau projet" : projet.nom!}>
+	<a href="/backoffice" class="mb-4 inline-block underline underline-offset-4">← Tous les projets</a>
+	<div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+		<h1 class="text-4xl">{isNew ? "Nouveau projet" : projet.nom}</h1>
+		{!isNew && <a href={`/projets/${id}`} target="_blank" class="bo-btn bo-btn--ghost">{projet.brouillon ? "Aperçu" : "Voir la page"} ↗</a>}
+	</div>
+
+	{message && <p class="bo-alert bo-alert--ok mb-6" role="status">{message}</p>}
+	{error && <p class="bo-alert bo-alert--error mb-6" role="alert">{error}</p>}
+
+	<!-- INFORMATIONS -->
+	<form method="post" class="bo-card mb-10 space-y-6 p-5 md:p-8">
+		<input type="hidden" name="intent" value="save" />
+		<div class="flex flex-wrap items-center justify-between gap-4">
+			<h2 class="text-2xl">Informations</h2>
+			<fieldset class="status-switch">
+				<legend class="sr-only">Statut</legend>
+				<label>
+					<input type="radio" name="statut" value="brouillon" checked={projet.brouillon} />
+					<span>Brouillon</span>
+				</label>
+				<label>
+					<input type="radio" name="statut" value="publie" checked={!projet.brouillon} />
+					<span>Publié</span>
+				</label>
+			</fieldset>
+		</div>
+		<p class="bo-hint -mt-4">
+			Un brouillon n'apparaît nulle part sur le site. Tu peux quand même le prévisualiser avec « Voir la page » tant que tu es connecté.
+		</p>
+
+		<div>
+			<label class="bo-label" for="nom">Nom *</label>
+			<input class="bo-input" id="nom" name="nom" value={projet.nom} required />
+		</div>
+
+		<div>
+			<label class="bo-label" for="description">Description</label>
+			<textarea class="bo-input" id="description" name="description" rows="3" maxlength="300">{projet.description}</textarea>
+			<p class="bo-hint">Petite phrase affichée sur les cartes et en intro de la page projet.</p>
+		</div>
+
+		<div class="grid gap-6 md:grid-cols-3">
+			<div>
+				<label class="bo-label" for="couleur">Couleur</label>
+				<div class="flex items-center gap-2">
+					<input class="h-11 w-14 cursor-pointer border-2 border-ink bg-white p-1" id="couleur" name="couleur" type="color" value={color} />
+					<output class="font-mono text-sm" for="couleur" id="couleur-value">{color}</output>
+				</div>
+			</div>
+			<div>
+				<label class="bo-label" for="date">Date</label>
+				<input class="bo-input" id="date" name="date" type="date" value={projet.created_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10)} />
+				<p class="bo-hint">Ordre des projets et année affichée.</p>
+			</div>
+			<div>
+				<label class="bo-label" for="dossier">Dossier des images</label>
+				{
+					isNew ? (
+						<input class="bo-input" id="dossier" name="dossier" placeholder="généré depuis le nom" />
+					) : (
+						<input class="bo-input opacity-60" id="dossier" value={dossierOf(projet as Projet)} readonly />
+					)
+				}
+				<p class="bo-hint">{isNew ? "Facultatif. Non modifiable ensuite." : "Non modifiable."}</p>
+			</div>
+		</div>
+
+		<div>
+			<label class="bo-label" for="lien_site">Lien du site</label>
+			<input class="bo-input" id="lien_site" name="lien_site" type="url" placeholder="https://…" value={projet.lien_site ?? ""} />
+			<p class="bo-hint">Facultatif : ajoute le bouton « Voir le site » en fin de page.</p>
+		</div>
+
+		<fieldset>
+			<legend class="bo-label">Outils utilisés</legend>
+			<div class="flex flex-wrap gap-2">
+				{
+					skills.map((s) => (
+						<label class="chip">
+							<input type="checkbox" name="competences" value={s.id} checked={projet.competences?.includes(s.id)} />
+							<span>{s.name}</span>
+						</label>
+					))
+				}
+			</div>
+		</fieldset>
+
+		<label class="flex items-center gap-3 font-semibold">
+			<input type="checkbox" name="a_la_une" class="h-5 w-5 accent-grape" checked={projet.a_la_une} />
+			À la une (carrousel de l'accueil)
+		</label>
+
+		<div class="flex justify-end">
+			<button class="bo-btn">{isNew ? "Créer le projet" : "Enregistrer"}</button>
+		</div>
+	</form>
+
+	<!-- IMAGES -->
+	{
+		images ? (
+			sections.map(({ folder, title, hint, multiple }) => (
+				<section id={folder} class="bo-card mb-10 p-5 md:p-8">
+					<div class="mb-4 flex flex-wrap items-start justify-between gap-4">
+						<div>
+							<h2 class="text-2xl">
+								{title} <span class="text-base opacity-60">({images[folder].length})</span>
+							</h2>
+							<p class="bo-hint">{hint}</p>
+						</div>
+						<label class="bo-btn cursor-pointer">
+							+ Ajouter
+							<input
+								type="file"
+								accept="image/*"
+								class="sr-only"
+								multiple={multiple}
+								data-upload={folder}
+								data-project={id}
+							/>
+						</label>
+					</div>
+					<p class="upload-status mb-3 hidden font-semibold" data-status={folder} />
+
+					{images[folder].length === 0 ? (
+						<p class="dropzone" data-drop={folder}>Aucune image. Glisse des fichiers ici ou clique sur « Ajouter ».</p>
+					) : (
+						<ul class="dropzone grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4" data-drop={folder}>
+							{images[folder].map((img, i) => (
+								<li class="thumb">
+									<a href={img.url} target="_blank" class="block aspect-square overflow-hidden border-2 border-ink bg-[#f4f0fa]">
+										<img src={img.url} alt={img.name} class="h-full w-full object-contain" loading="lazy" />
+									</a>
+									{folder === "visuels" && i === 0 && <span class="thumb-badge">Couverture</span>}
+									<p class="mt-1 truncate text-xs" title={img.name}>{img.name}</p>
+									<div class="mt-1 flex gap-1">
+										{multiple && (
+											<>
+												<form method="post">
+													<input type="hidden" name="intent" value="move" />
+													<input type="hidden" name="folder" value={folder} />
+													<input type="hidden" name="name" value={img.name} />
+													<input type="hidden" name="direction" value="up" />
+													<button class="bo-btn bo-btn--ghost thumb-btn" disabled={i === 0} aria-label="Avancer">←</button>
+												</form>
+												<form method="post">
+													<input type="hidden" name="intent" value="move" />
+													<input type="hidden" name="folder" value={folder} />
+													<input type="hidden" name="name" value={img.name} />
+													<input type="hidden" name="direction" value="down" />
+													<button class="bo-btn bo-btn--ghost thumb-btn" disabled={i === images[folder].length - 1} aria-label="Reculer">→</button>
+												</form>
+											</>
+										)}
+										<form method="post" class="ml-auto" data-confirm="Supprimer cette image ?">
+											<input type="hidden" name="intent" value="delete-file" />
+											<input type="hidden" name="folder" value={folder} />
+											<input type="hidden" name="name" value={img.name} />
+											<button class="bo-btn bo-btn--danger thumb-btn" aria-label="Supprimer">✕</button>
+										</form>
+									</div>
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
+			))
+		) : (
+			<p class="bo-alert">Crée le projet pour pouvoir ajouter ses images.</p>
+		)
+	}
+
+	<!-- SUPPRESSION -->
+	{
+		!isNew && (
+			<form method="post" class="mt-16 border-t-2 border-dashed border-ink/30 pt-6" data-confirm={`Supprimer définitivement « ${projet.nom} » et toutes ses images ?`}>
+				<input type="hidden" name="intent" value="delete-project" />
+				<button class="bo-btn bo-btn--danger">Supprimer le projet</button>
+			</form>
+		)
+	}
+</BackofficeLayout>
+
+<style>
+	.status-switch {
+		display: flex;
+		border: 2px solid var(--color-ink);
+	}
+
+	.status-switch label {
+		cursor: pointer;
+	}
+
+	.status-switch input {
+		position: absolute;
+		opacity: 0;
+	}
+
+	.status-switch span {
+		display: block;
+		padding: 6px 14px;
+		font-family: var(--font-heading);
+		font-size: 0.9rem;
+		background: #fff;
+	}
+
+	.status-switch input[value="brouillon"]:checked + span {
+		background: #ffe08a;
+	}
+
+	.status-switch input[value="publie"]:checked + span {
+		background: #7ee0a0;
+	}
+
+	.status-switch input:focus-visible + span {
+		outline: 3px solid var(--color-grape);
+		outline-offset: -3px;
+	}
+
+	.chip {
+		cursor: pointer;
+	}
+
+	.chip input {
+		position: absolute;
+		opacity: 0;
+	}
+
+	.chip span {
+		display: inline-block;
+		padding: 6px 12px;
+		border: 2px solid var(--color-ink);
+		background: #fff;
+		font-size: 0.9rem;
+		transition: background-color 0.15s ease;
+	}
+
+	.chip input:checked + span {
+		background: var(--color-ink);
+		color: #fff;
+	}
+
+	.chip input:focus-visible + span {
+		outline: 3px solid var(--color-grape);
+		outline-offset: 2px;
+	}
+
+	.dropzone {
+		border: 2px dashed transparent;
+		transition:
+			border-color 0.15s ease,
+			background-color 0.15s ease;
+	}
+
+	p.dropzone {
+		padding: 2rem 1rem;
+		border-color: rgb(11 7 16 / 0.25);
+		text-align: center;
+		opacity: 0.8;
+	}
+
+	.dropzone.is-over {
+		border-color: var(--color-grape);
+		background: var(--color-lilac-soft);
+	}
+
+	.thumb {
+		position: relative;
+	}
+
+	.thumb-badge {
+		position: absolute;
+		top: 6px;
+		left: 6px;
+		padding: 2px 8px;
+		background: var(--color-ink);
+		color: #fff;
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+
+	.thumb-btn {
+		padding: 2px 10px;
+		font-size: 0.8rem;
+	}
+
+	.thumb-btn:disabled {
+		opacity: 0.3;
+		cursor: default;
+	}
+</style>
+
+<script>
+	// Valeur hexadécimale affichée à côté du sélecteur de couleur
+	const colorInput = document.querySelector<HTMLInputElement>("#couleur");
+	colorInput?.addEventListener("input", () => {
+		document.querySelector("#couleur-value")!.textContent = colorInput.value;
+	});
+
+	// Confirmation avant les suppressions
+	document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((form) => {
+		form.addEventListener("submit", (e) => {
+			if (!confirm(form.dataset.confirm)) e.preventDefault();
+		});
+	});
+
+	// Envoi des images directement vers Supabase Storage via une autorisation délivrée par le serveur
+	async function api(body: Record<string, string>) {
+		const res = await fetch("/api/backoffice/images", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		});
+		if (!res.ok) throw new Error(await res.text());
+		return res.json();
+	}
+
+	async function upload(project: string, folder: string, files: File[]) {
+		const status = document.querySelector<HTMLElement>(`[data-status="${folder}"]`)!;
+		status.classList.remove("hidden");
+		if (folder === "logo") files = files.slice(0, 1);
+		try {
+			for (const [i, file] of files.entries()) {
+				status.textContent = `Envoi ${i + 1} / ${files.length} : ${file.name}…`;
+				const { path, url } = await api({ action: "sign", id: project, folder, filename: file.name });
+				const res = await fetch(url, {
+					method: "PUT",
+					headers: { "Content-Type": file.type || "application/octet-stream", "x-upsert": "true" },
+					body: file,
+				});
+				if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+				// Le nouveau logo remplace l'ancien
+				if (folder === "logo") await api({ action: "keep-only", id: project, folder, filename: path.split("/").pop()! });
+			}
+			location.hash = folder;
+			location.reload();
+		} catch (error) {
+			console.error(error);
+			status.textContent = `Échec de l'envoi : ${error instanceof Error ? error.message : error}`;
+			status.style.color = "#c81e1e";
+		}
+	}
+
+	document.querySelectorAll<HTMLInputElement>("input[data-upload]").forEach((input) => {
+		input.addEventListener("change", () => {
+			if (input.files?.length) upload(input.dataset.project!, input.dataset.upload!, [...input.files]);
+		});
+	});
+
+	// Glisser-déposer sur la zone d'images
+	document.querySelectorAll<HTMLElement>("[data-drop]").forEach((zone) => {
+		const folder = zone.dataset.drop!;
+		const project = document.querySelector<HTMLInputElement>(`input[data-upload="${folder}"]`)!.dataset.project!;
+		zone.addEventListener("dragover", (e) => {
+			e.preventDefault();
+			zone.classList.add("is-over");
+		});
+		zone.addEventListener("dragleave", () => zone.classList.remove("is-over"));
+		zone.addEventListener("drop", (e) => {
+			e.preventDefault();
+			zone.classList.remove("is-over");
+			const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+			if (files.length) upload(project, folder, files);
+		});
+	});
+</script>

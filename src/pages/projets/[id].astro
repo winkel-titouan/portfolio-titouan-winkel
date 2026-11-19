@@ -5,6 +5,7 @@ import Layout from "../../layouts/Layout.astro";
 import SkewButton from "../../components/SkewButton.astro";
 import ContactCta from "../../components/ContactCta.astro";
 import { supabase, getFileUrl, withStorageFiles, type Projet } from "../../utils/supabase";
+import { isAuthenticated } from "../../utils/auth";
 
 const { id = "" } = Astro.params;
 
@@ -12,12 +13,19 @@ let project: Projet;
 let allProjects: Pick<Projet, "id" | "nom" | "created_at">[] = [];
 try {
 	const [one, all] = await Promise.all([
-		supabase.from("projets").select("*").eq("id", id).single(),
+		supabase.from("projets").select("*").eq("id", id).maybeSingle(),
 		supabase.from("projets").select("id, nom, created_at").order("created_at"),
 	]);
 	if (one.error) throw one.error;
 	if (all.error) throw all.error;
-	[project, allProjects] = [await withStorageFiles(one.data), all.data];
+	let data = one.data;
+	// Les brouillons sont invisibles pour le public (règle RLS) : aperçu possible une fois connecté au backoffice
+	if (!data && isAuthenticated(Astro.cookies)) {
+		const { supabaseAdmin } = await import("../../utils/supabase-admin");
+		data = (await supabaseAdmin.from("projets").select("*").eq("id", id).maybeSingle()).data;
+	}
+	if (!data) throw new Error("introuvable");
+	[project, allProjects] = [await withStorageFiles(data), all.data];
 } catch (error) {
 	console.error(`Projet introuvable (${id}) :`, error);
 	return Astro.redirect("/projets");
@@ -79,7 +87,7 @@ const chapterFinals = inspirations.length > 0 ? "02" : "01";
 					Tous les projets
 				</a>
 				<p class="hero-meta">
-					<span>Projet {number} / {total}</span>
+					{project.brouillon ? <span>Brouillon · aperçu</span> : <span>Projet {number} / {total}</span>}
 					{year && <span>{year}</span>}
 				</p>
 			</div>

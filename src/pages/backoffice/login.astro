@@ -1,0 +1,38 @@
+---
+import BackofficeLayout from "../../layouts/BackofficeLayout.astro";
+import { checkCredentials, createSession, isAuthenticated } from "../../utils/auth";
+
+if (isAuthenticated(Astro.cookies)) return Astro.redirect("/backoffice");
+
+let error = "";
+if (Astro.request.method === "POST") {
+	const form = await Astro.request.formData();
+	const user = String(form.get("user") ?? "");
+	const password = String(form.get("password") ?? "");
+	if (checkCredentials(user, password)) {
+		createSession(Astro.cookies);
+		return Astro.redirect("/backoffice");
+	}
+	// Ralentit les essais en série
+	await new Promise((r) => setTimeout(r, 1000));
+	error = "Identifiant ou mot de passe incorrect.";
+}
+---
+
+<BackofficeLayout title="Connexion" nav={false}>
+	<div class="mx-auto mt-[10vh] max-w-sm">
+		<h1 class="mb-6 text-center text-3xl">Backoffice</h1>
+		<form method="post" class="bo-card space-y-5 p-6">
+			{error && <p class="bo-alert bo-alert--error" role="alert">{error}</p>}
+			<div>
+				<label class="bo-label" for="user">Identifiant</label>
+				<input class="bo-input" id="user" name="user" autocomplete="username" required autofocus />
+			</div>
+			<div>
+				<label class="bo-label" for="password">Mot de passe</label>
+				<input class="bo-input" id="password" name="password" type="password" autocomplete="current-password" required />
+			</div>
+			<button class="bo-btn w-full">Se connecter</button>
+		</form>
+	</div>
+</BackofficeLayout>

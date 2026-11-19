@@ -1,0 +1,144 @@
+---
+import "../styles/global.css";
+
+interface Props {
+	title: string;
+	/** Affiche la barre du haut avec la déconnexion */
+	nav?: boolean;
+}
+
+const { title, nav = true } = Astro.props;
+---
+
+<!doctype html>
+<html lang="fr">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="robots" content="noindex, nofollow" />
+		<link rel="icon" type="image/svg+xml" href="/logo_perso.svg" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Russo+One&family=Space+Grotesk:wght@300;400;500;600;700&display=swap"
+		/>
+		<title>{title} - Backoffice</title>
+	</head>
+	<body class="min-h-screen bg-lilac-soft">
+		{
+			nav && (
+				<header class="border-b-4 border-ink bg-white">
+					<div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
+						<a href="/backoffice" class="font-heading text-lg">Backoffice</a>
+						<div class="flex items-center gap-3 text-sm">
+							<a href="/" target="_blank" class="underline underline-offset-4">Voir le site ↗</a>
+							<form method="post" action="/backoffice/logout">
+								<button class="bo-btn bo-btn--ghost">Déconnexion</button>
+							</form>
+						</div>
+					</div>
+				</header>
+			)
+		}
+		<main class="mx-auto max-w-5xl px-4 py-8 md:py-12">
+			<slot />
+		</main>
+	</body>
+</html>
+
+<style is:global>
+	.bo-card {
+		border: 3px solid var(--color-ink);
+		background: #fff;
+		box-shadow: var(--shadow-brutal);
+	}
+
+	.bo-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 8px 16px;
+		border: 2px solid var(--color-ink);
+		background: var(--color-ink);
+		color: #fff;
+		font-family: var(--font-heading);
+		font-size: 0.9rem;
+		cursor: pointer;
+		transition:
+			background-color 0.2s ease,
+			color 0.2s ease;
+	}
+
+	.bo-btn:hover {
+		background: var(--color-grape);
+		border-color: var(--color-grape);
+	}
+
+	.bo-btn--ghost {
+		background: #fff;
+		color: var(--color-ink);
+	}
+
+	.bo-btn--ghost:hover {
+		background: var(--color-lilac);
+		border-color: var(--color-ink);
+		color: var(--color-ink);
+	}
+
+	.bo-btn--danger {
+		background: #fff;
+		border-color: #c81e1e;
+		color: #c81e1e;
+	}
+
+	.bo-btn--danger:hover {
+		background: #c81e1e;
+		border-color: #c81e1e;
+		color: #fff;
+	}
+
+	.bo-btn:disabled {
+		opacity: 0.5;
+		cursor: wait;
+	}
+
+	.bo-label {
+		display: block;
+		margin-bottom: 6px;
+		font-weight: 600;
+	}
+
+	.bo-hint {
+		margin-top: 4px;
+		font-size: 0.85rem;
+		color: rgb(11 7 16 / 0.65);
+	}
+
+	.bo-input {
+		width: 100%;
+		padding: 10px 12px;
+		border: 2px solid var(--color-ink);
+		background: #fff;
+	}
+
+	.bo-input:focus {
+		outline: 3px solid var(--color-grape);
+		outline-offset: 0;
+	}
+
+	.bo-alert {
+		padding: 12px 16px;
+		border: 2px solid var(--color-ink);
+		font-weight: 500;
+	}
+
+	.bo-alert--ok {
+		background: #d7f5dd;
+	}
+
+	.bo-alert--error {
+		background: #ffd9d9;
+	}
+</style>

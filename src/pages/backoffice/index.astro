@@ -1,0 +1,90 @@
+---
+import BackofficeLayout from "../../layouts/BackofficeLayout.astro";
+import { supabaseAdmin, listImages } from "../../utils/supabase-admin";
+import { getFileUrl, type Projet } from "../../utils/supabase";
+
+const { data, error } = await supabaseAdmin
+	.from("projets")
+	.select("*")
+	.order("created_at", { ascending: false });
+
+// Miniature : premier visuel du dossier
+const projets = await Promise.all(
+	(data ?? []).map(async (p: Projet) => {
+		const visuels = await listImages(p, "visuels").catch(() => []);
+		return { ...p, cover: visuels[0] ? getFileUrl(p, `visuels/${visuels[0]}`) : undefined };
+	}),
+);
+
+const deleted = Astro.url.searchParams.get("supprime");
+const missingColumn = data?.length && !("brouillon" in data[0]);
+const drafts = projets.filter((p) => p.brouillon).length;
+---
+
+<BackofficeLayout title="Projets">
+	<div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+		<div>
+			<h1 class="text-4xl">Projets</h1>
+			<p class="mt-1">
+				{projets.length} projet{projets.length > 1 ? "s" : ""}
+				{drafts > 0 && ` · ${drafts} brouillon${drafts > 1 ? "s" : ""}`}
+			</p>
+		</div>
+		<a href="/backoffice/nouveau" class="bo-btn">+ Nouveau projet</a>
+	</div>
+
+	{missingColumn && (
+		<p class="bo-alert bo-alert--error mb-6">
+			La colonne « brouillon » n'existe pas encore dans Supabase : exécute la migration des brouillons
+			dans le SQL Editor de Supabase, sinon l'enregistrement des projets échouera.
+		</p>
+	)}
+
+	{deleted && <p class="bo-alert bo-alert--ok mb-6">Projet « {deleted} » supprimé.</p>}
+	{error && <p class="bo-alert bo-alert--error mb-6">Lecture impossible : {error.message}</p>}
+
+	<ul class="grid gap-4">
+		{
+			projets.map((p) => (
+				<li>
+					<a href={`/backoffice/${p.id}`} class:list={["bo-card bo-row flex items-center gap-4 p-3", p.brouillon && "is-draft"]}>
+						<span
+							class="grid h-16 w-24 shrink-0 place-items-center overflow-hidden border-2 border-ink"
+							style={`background: ${p.couleur?.startsWith("#") ? p.couleur : `#${p.couleur ?? "eee"}`}`}
+						>
+							{p.cover && <img src={p.cover} alt="" class="h-full w-full object-cover" loading="lazy" />}
+						</span>
+						<span class="min-w-0 flex-1">
+							<span class="flex flex-wrap items-center gap-2">
+								<span class="font-heading text-lg">{p.nom}</span>
+								{p.brouillon && <span class="bg-[#ffe08a] px-2 text-xs font-semibold">Brouillon</span>}
+								{p.a_la_une && <span class="bg-lilac px-2 text-xs font-semibold">À la une</span>}
+							</span>
+							<span class="block truncate text-sm opacity-70">{p.description || "Pas de description"}</span>
+						</span>
+						<span class="hidden shrink-0 text-sm opacity-70 sm:block">
+							{p.created_at && new Date(p.created_at).toLocaleDateString("fr-FR")}
+						</span>
+					</a>
+				</li>
+			))
+		}
+	</ul>
+</BackofficeLayout>
+
+<style>
+	.bo-row {
+		transition:
+			translate 0.2s ease,
+			box-shadow 0.2s ease;
+	}
+
+	.bo-row.is-draft {
+		border-style: dashed;
+	}
+
+	.bo-row:hover {
+		translate: -2px -2px;
+		box-shadow: 8px 8px 0 0 var(--color-iris);
+	}
+</style>

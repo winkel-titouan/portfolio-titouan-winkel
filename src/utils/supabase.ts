@@ -19,6 +19,8 @@ export interface Projet {
     visuels: string[];
     lien_site?: string | null;
     a_la_une?: boolean;
+    /** Brouillon : invisible sur le site (règle RLS), visible seulement depuis le backoffice */
+    brouillon?: boolean;
     inspirations?: string[];
     logo?: string | null;
     created_at?: string;

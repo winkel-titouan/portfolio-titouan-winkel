@@ -17,6 +17,7 @@ create table if not exists public.projets (
     visuels text[] not null default '{}',               -- visuels finaux ; le premier sert de couverture
     lien_site text,                                     -- lien vers le site ou l'application en ligne
     a_la_une boolean not null default false,            -- affiché dans le carrousel de l'accueil
+    brouillon boolean not null default false,           -- brouillon : invisible sur le site (voir la règle RLS)
     inspirations text[] not null default '{}',          -- images de la section inspirations
     logo text,                                          -- logo affiché en tête de la page projet
     created_at timestamptz not null default now(),      -- sert aussi à l'ordre et à l'année affichée
@@ -24,6 +25,7 @@ create table if not exists public.projets (
 );
 
 alter table public.projets add column if not exists dossier text unique;
+alter table public.projets add column if not exists brouillon boolean not null default false;
 
 -- updated_at se met à jour tout seul à chaque modification
 create or replace function public.set_updated_at() returns trigger
@@ -39,14 +41,15 @@ create trigger projets_set_updated_at
     before update on public.projets
     for each row execute function public.set_updated_at();
 
--- Lecture publique, écriture réservée à la clé secrète et au tableau de bord (qui contournent RLS)
+-- Lecture publique des projets publiés uniquement (les brouillons ne sortent jamais côté site),
+-- écriture réservée à la clé secrète (backoffice) et au tableau de bord, qui contournent RLS
 alter table public.projets enable row level security;
 
 drop policy if exists "Lecture publique des projets" on public.projets;
 create policy "Lecture publique des projets"
     on public.projets for select
     to anon, authenticated
-    using (true);
+    using (not brouillon);
 
 -- Le site liste les dossiers du bucket : la lecture des fichiers du bucket "projets" doit être publique
 drop policy if exists "Lecture publique du bucket projets" on storage.objects;
