@@ -117,6 +117,18 @@ const chapterFinals = inspirations.length > 0 ? "02" : "01";
 		</section>
 
 		<div class="story">
+			<!-- INTRO : courte description du projet, révélée une fois que le disque a couvert l'écran -->
+			{
+				project.description && (
+					<section class="brief" aria-label="Le projet">
+						<div class="container mx-auto px-4 md:px-6">
+							<p class="brief-label" data-reveal>Le projet</p>
+							<p class="brief-text" data-reveal>{project.description}</p>
+						</div>
+					</section>
+				)
+			}
+
 			<!-- CHAPITRE : INSPIRATIONS, les images arrivent une à une pour former un moodboard -->
 			{
 				inspirations.length > 0 && (
@@ -416,6 +428,33 @@ const chapterFinals = inspirations.length > 0 ? "02" : "01";
 		to {
 			transform: translateX(-50%);
 		}
+	}
+
+	/* ---------- INTRO ---------- */
+	.brief {
+		padding-block: clamp(4rem, 14svh, 9rem);
+		background: var(--story-bg);
+		color: var(--color-ink);
+	}
+
+	.brief-label {
+		display: inline-block;
+		margin-bottom: 1.5rem;
+		padding: 4px 14px;
+		background: var(--color-ink);
+		color: #fff;
+		font-family: var(--font-heading);
+		font-size: 0.9rem;
+		transform: skewX(-12deg);
+	}
+
+	.brief-text {
+		max-width: 30ch;
+		padding-left: clamp(1rem, 2vw, 1.75rem);
+		border-left: 6px solid var(--p);
+		font-family: var(--font-heading);
+		font-size: clamp(1.5rem, 3.4vw, 3rem);
+		line-height: 1.15;
 	}
 
 	/* ---------- CHAPITRES ---------- */
