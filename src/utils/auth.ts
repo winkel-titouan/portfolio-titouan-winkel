@@ -1,8 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { AstroCookies } from 'astro';
+import { getSecret } from 'astro:env/server';
 
-// Variables d'environnement serveur (jamais envoyées au navigateur)
-const env = (key: string): string | undefined => import.meta.env[key] ?? process.env[key];
+// Variables d'environnement serveur, lues à l'exécution (getSecret) et non au build : les secrets ne sont jamais écrits dans les fichiers générés
+const env = (key: string): string | undefined => getSecret(key);
 
 const SESSION_COOKIE = 'bo_session';
 const SESSION_DURATION = 60 * 60 * 24 * 7; // 7 jours, en secondes

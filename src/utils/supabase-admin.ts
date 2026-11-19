@@ -1,8 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
+import { getSecret } from 'astro:env/server';
 import { SUPABASE_URL, type Projet } from './supabase';
 
 // Client avec la clé secrète : contourne RLS. À n'importer que dans du code serveur (backoffice).
-const secretKey = import.meta.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SECRET_KEY;
+// Lue à l'exécution (getSecret) et non au build : la clé n'est jamais écrite dans les fichiers générés
+const secretKey = getSecret('SUPABASE_SECRET_KEY');
 if (!secretKey) throw new Error('SUPABASE_SECRET_KEY doit être défini');
 
 export const supabaseAdmin = createClient(SUPABASE_URL, secretKey, {
