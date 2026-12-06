@@ -16,6 +16,7 @@ import pocketbase from "../assets/logos/web/pocketbase.webp";
 import notion from "../assets/logos/web/notion.webp";
 import davinci from "../assets/logos/web/davinci_resolve.webp";
 import capcut from "../assets/logos/web/capcut.webp";
+import blender from "../assets/logos/web/blender.webp";
 import claude from "../assets/logos/web/claude.webp";
 
 export const skillCategories = {
@@ -171,6 +172,14 @@ export const skills: Skill[] = [
         categories: ["audiovisuel", "communication"],
         description:
             "CapCut est une application de montage vidéo intuitive et accessible, parfaite pour créer du contenu créatif pour les réseaux sociaux rapidement.",
+    },
+    {
+        id: "blender",
+        name: "Blender",
+        logo: blender,
+        categories: ["design"],
+        description:
+            "Blender est un logiciel libre de création 3D complet : modélisation, texturing, éclairage, animation et rendu, idéal pour concevoir objets, scènes et visuels en trois dimensions.",
     },
     {
         id: "claude",
