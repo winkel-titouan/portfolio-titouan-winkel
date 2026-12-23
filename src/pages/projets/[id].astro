@@ -6,6 +6,7 @@ import SkewButton from "../../components/SkewButton.astro";
 import ContactCta from "../../components/ContactCta.astro";
 import { supabase, getFileUrl, withStorageFiles, type Projet } from "../../utils/supabase";
 import { isAuthenticated } from "../../utils/auth";
+import { findSkill } from "../../data/skills";
 
 const { id = "" } = Astro.params;
 
@@ -51,6 +52,7 @@ const finals = (project.visuels ?? []).map(file);
 const inspirations = (project.inspirations ?? []).map(file);
 const logoUrl = project.logo ? file(project.logo) : undefined;
 const siteUrl = project.lien_site;
+const tools = (project.competences ?? []).map(findSkill).filter((s) => s !== undefined);
 
 // Taille de départ du titre (la police fait environ 1em par lettre), affinée ensuite en JS pour tenir dans le hero
 const name = project.nom;
@@ -127,11 +129,21 @@ const chapterFinals = inspirations.length > 0 ? "02" : "01";
 		<div class="story">
 			<!-- INTRO : courte description du projet, révélée une fois que le disque a couvert l'écran -->
 			{
-				project.description && (
+				(project.description || tools.length > 0) && (
 					<section class="brief" aria-label="Le projet">
 						<div class="container mx-auto px-4 md:px-6">
 							<p class="brief-label" data-reveal>Le projet</p>
-							<p class="brief-text" data-reveal>{project.description}</p>
+							{project.description && <p class="brief-text" data-reveal>{project.description}</p>}
+							{tools.length > 0 && (
+								<ul class="brief-tools" aria-label="Outils utilisés" data-reveal data-reveal-stagger>
+									{tools.map((tool) => (
+										<li class="brief-tool">
+											<img src={tool.logo.src} alt="" loading="lazy" decoding="async" />
+											<span>{tool.name}</span>
+										</li>
+									))}
+								</ul>
+							)}
 						</div>
 					</section>
 				)
@@ -463,6 +475,31 @@ const chapterFinals = inspirations.length > 0 ? "02" : "01";
 		font-family: var(--font-heading);
 		font-size: clamp(1.5rem, 3.4vw, 3rem);
 		line-height: 1.15;
+	}
+
+	.brief-tools {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		margin-top: clamp(2rem, 5svh, 3rem);
+	}
+
+	.brief-tool {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.5rem 1rem 0.5rem 0.6rem;
+		border: 2px solid var(--color-ink);
+		background: #fff;
+		font-family: var(--font-heading);
+		font-size: 0.95rem;
+		box-shadow: 4px 4px 0 var(--p);
+	}
+
+	.brief-tool img {
+		width: 1.75rem;
+		height: 1.75rem;
+		object-fit: contain;
 	}
 
 	/* ---------- CHAPITRES ---------- */
